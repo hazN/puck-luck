@@ -11,13 +11,12 @@ var app = builder.Build();
 
 app.MapGet("/health", () => Results.Ok(new { status = "ok" }));
 
-app.MapGet("/leaders", async (NpgsqlDataSource db, int? season, string? direction, int? limit) =>
+app.MapGet("/leaders", async (NpgsqlDataSource db, int? season, string? direction,
+                              int? limit, string? situation, decimal? k) =>
 {
-    var take = limit ?? 10;
-    if (take < 1 || take > 50)
-        return Results.BadRequest(new { error = "limit must be between 1 and 50" });
-
-    var order = direction == "under" ? "ASC" : "DESC";
+    var (query, error) = LeaderQueryParser.Parse(limit, situation, k, direction);
+    if (query is null)
+        return Results.BadRequest(new { error });
 
     await using var conn = await db.OpenConnectionAsync();
 
@@ -31,12 +30,18 @@ app.MapGet("/leaders", async (NpgsqlDataSource db, int? season, string? directio
                goals::int                            AS Goals,
                ROUND(x_goals, 1)::float8             AS ExpectedGoals,
                ROUND(gap_vs_himself, 1)::float8      AS GapVsHimself
-        FROM player_gaps(@season)
+        FROM player_gaps(@season, p_situation => @situation, p_k => @k)
         WHERE prior_xg >= 20
-        ORDER BY gap_vs_himself {order}
+        ORDER BY gap_vs_himself {query.Order}
         LIMIT @take";
 
-    var rows = await conn.QueryAsync<PlayerGap>(sql, new { season = targetSeason, take });
+    var rows = await conn.QueryAsync<PlayerGap>(sql, new
+    {
+        season = targetSeason,
+        situation = query.Situation,
+        k = query.K,
+        take = query.Take
+    });
     return Results.Ok(rows);
 });
 
