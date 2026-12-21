@@ -101,13 +101,19 @@ AS $$
     ),
 
     target AS (
+        -- Qualify on the player's 'all' row, not the situation row: nobody plays 12 minutes a
+        -- game on the power play, so checking 5on4 ice time left 5on4 and 4on5 empty. Real data
+        -- always has an 'all' row; the fallback only covers test data seeded without one.
         SELECT s.*,
                CASE WHEN s.position = 'D' THEN 'D' ELSE 'F' END AS grp
         FROM skater_stats s
+        LEFT JOIN skater_stats a
+               ON a.player_id = s.player_id AND a.season = s.season AND a.situation = 'all'
         WHERE s.situation = p_situation
           AND s.season = p_season
-          AND s.games_played >= p_min_games
-          AND s.icetime_seconds >= p_min_toi_per_game * s.games_played
+          AND COALESCE(a.games_played, s.games_played) >= p_min_games
+          AND COALESCE(a.icetime_seconds, s.icetime_seconds)
+              >= p_min_toi_per_game * COALESCE(a.games_played, s.games_played)
     ),
 
     -- Shrunk baselines. Same pattern as player_gaps: (his total + k * average) / (his base + k),

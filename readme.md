@@ -91,6 +91,8 @@ Data: season-level skater stats from [MoneyPuck.com](https://moneypuck.com/data.
    - The test pair is a partial season (up to 39 GP), and only one pair is held out. Worth re-running when 2026 finishes.
    - 2023 has no earlier season, so it can't be forecast from.
 
+9. **Bug: power play and penalty kill results were always empty.** The 12-minutes-a-game filter from item 4 was checked against the situation's own ice time, and nobody plays 12 minutes a game on the power play, so `player_gaps(2026, '5on4')` returned 0 rows. The LLM agent found it: it answered "no players meet the criteria" for a power-play question. Both functions now qualify players on their `all` row, like the split model already did. `all` results and every backtest are unchanged. 49 players now have the API's 20 xG of earlier PP history; the penalty kill still has none, because shorthanded scoring is too rare to build that much history.
+
 ## Limitations
 
 - Measures how well shot quality plus a player's own finishing rate explains the goals he scored that season. It is not yet a forecast of next season.
