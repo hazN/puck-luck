@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-21T18:46:26+00:00",
+  "generated_at": "2026-12-21T21:59:13+00:00",
   "situation": "all",
   "k": 40,
   "points_k": {
@@ -24,8 +24,8 @@
     },
     {
       "season": 2026,
-      "rows": 441,
-      "max_games_played": 14,
+      "rows": 583,
+      "max_games_played": 39,
       "league_ratio": 0.9805
     }
   ],

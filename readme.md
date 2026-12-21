@@ -61,11 +61,37 @@ Data: season-level skater stats from [MoneyPuck.com](https://moneypuck.com/data.
    - k_goals = 40 was chosen on both seasons in the goals backtest, so that one part is not fully out of sample.
    - The backtest calls the SQL function, so it tests exactly what the API and the page use.
 
+7. **Even strength vs. power play (`sql/player_points_gaps_split.sql`, `backtest_situations.py`).** League goals/xG is about 1.01 on the PP and 0.98 at 5on5, so I ran the points model separately for 5on5, 5on4 and "other" (`all - 5on5 - 5on4`, built by subtraction because about 1% of goals aren't in any of MoneyPuck's four splits) and added them up. Each bucket has its own league ratio and position shares; players qualify on their `all` row.
+
+| Model, points MAE | 2024 (tuned) | 2025 (unseen) |
+|-------------------|--------------|---------------|
+| one model, all situations | 5.559 | **5.201** |
+| split, same k | 5.683 | 5.284 |
+| split, own k picked on 2024 (5/50/5/25) | 5.525 | 5.233 |
+| split, best k in hindsight on 2025 | | 5.208 |
+
+   - **It didn't help.** Even picking k by looking at 2025 the split can't beat the single model. Splitting cuts each player's history into smaller pieces, and the PP piece is mostly noise.
+   - Tuning the split for points also made its goals worse (4.1% better than average vs 7.1% for the single model).
+   - Kept as a diagnostic: it shows where a gap came from. Bouchard's +23.6 in 2025 was +15.1 at even strength and only +1.2 on the PP, which disproved my guess that PP defensemen only look hot because situations are mixed.
+
+8. **Forecast backtest (`backtest_forecast.py`).** The real test of the idea: does last season's *expected* output predict next season better than last season's *actual* output? Each predictor is a per-60 rate times the TOI the player actually got next season. Players: 40+ GP and 12+ min last season, 40+ GP next season (10+ for 2026, in progress).
+
+| Pair | Stat | Last actual | Last expected | Career actual |
+|------|------|-------------|---------------|---------------|
+| 2024 -> 2025 | goals | 4.304 | 4.112 | **4.040** |
+| 2024 -> 2025 | points | 7.571 | 7.524 | **7.067** |
+| 2025 -> 2026 (39 GP max) | goals | 2.315 | **2.105** | 2.159 |
+| 2025 -> 2026 (39 GP max) | points | 3.930 | 3.771 | **3.692** |
+
+   - Expected beat actual in all four, but only by 0.6% for 2025 points. Career actual (all seasons pooled) was better again for points: one season of expected points is too little history on its own.
+   - Regression to the mean is clear: the 30 luckiest players of 2024 scored 11.6 fewer points per 82 games in 2025, and the 30 unluckiest scored 9.8 more. 73% and 80% of them moved toward their expected numbers.
+   - 2023 has no earlier season, so it can't be forecast from.
+
 ## Limitations
 
 - Measures how well shot quality plus a player's own finishing rate explains the goals he scored that season. It is not yet a forecast of next season.
 - Only two test seasons. 2024 has just one prior season to build baselines from.
-- `all` mixes even-strength and power play finishing. Power play goals depend on role as well as luck. This shows most in the points model: power-play defensemen (Bouchard, Karlsson) look hot.
+- `all` mixes even-strength and power play finishing. A separate EV/PP model didn't predict better (see 7), but a player whose PP role changes a lot can still look lucky or unlucky.
 - A fast-improving young player (Celebrini in 2025) looks lucky, because his history is short and from a weaker version of him.
 - Goals are very random, so most of the remaining error cannot be removed.
 - Players with little history (rookies) mostly get the league-average baseline.
@@ -74,8 +100,9 @@ Data: season-level skater stats from [MoneyPuck.com](https://moneypuck.com/data.
 
 - [x] Rerun the baseline for 2026 with `k = 40` (now `sql/player_gaps.sql`).
 - [ ] Rerun the backtest with `SITUATION = "5on5"` and compare.
-- [ ] Split the baseline by situation (5v5 and power play) and add them together.
-- [ ] Backtest as a true forecast: use past seasons to predict next season's goals.
+- [x] Split the baseline by situation (5v5 and power play) and add them together. No better than one model (see 7).
+- [x] Backtest as a true forecast: use past seasons to predict next season's goals (see 8).
+- [ ] Forecast that combines career and expected rates.
 - [ ] Add on-ice stats (team shooting luck) and configurable fantasy scoring.
 - [x] C# API over the results (`/leaders?metric=goals|points`).
 - [ ] The agent that queries it.
