@@ -1,0 +1,33 @@
+{
+  "generated_at": "2026-12-21T21:59:13+00:00",
+  "situation": "all",
+  "k": 40,
+  "points_k": {
+    "onice": 100,
+    "primary": 10,
+    "secondary": 50
+  },
+  "min_games": 10,
+  "min_minutes_per_game": 12,
+  "seasons": [
+    {
+      "season": 2024,
+      "rows": 617,
+      "max_games_played": 85,
+      "league_ratio": 0.9853
+    },
+    {
+      "season": 2025,
+      "rows": 621,
+      "max_games_played": 83,
+      "league_ratio": 0.9787
+    },
+    {
+      "season": 2026,
+      "rows": 583,
+      "max_games_played": 39,
+      "league_ratio": 0.9805
+    }
+  ],
+  "data_source": "MoneyPuck.com"
+}
