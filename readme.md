@@ -76,15 +76,19 @@ Data: season-level skater stats from [MoneyPuck.com](https://moneypuck.com/data.
 
 8. **Forecast backtest (`backtest_forecast.py`).** The real test of the idea: does last season's *expected* output predict next season better than last season's *actual* output? Each predictor is a per-60 rate times the TOI the player actually got next season. Players: 40+ GP and 12+ min last season, 40+ GP next season (10+ for 2026, in progress).
 
-| Pair | Stat | Last actual | Last expected | Career actual |
-|------|------|-------------|---------------|---------------|
-| 2024 -> 2025 | goals | 4.304 | 4.112 | **4.040** |
-| 2024 -> 2025 | points | 7.571 | 7.524 | **7.067** |
-| 2025 -> 2026 (39 GP max) | goals | 2.315 | **2.105** | 2.159 |
-| 2025 -> 2026 (39 GP max) | points | 3.930 | 3.771 | **3.692** |
+| Pair | Stat | Last actual | Last expected | Career actual | Blend |
+|------|------|-------------|---------------|---------------|-------|
+| 2024 -> 2025 (tuned) | goals | 4.304 | 4.112 | 4.040 | **3.891** |
+| 2024 -> 2025 (tuned) | points | 7.571 | 7.524 | 7.067 | **6.970** |
+| 2025 -> 2026 (39 GP max) | goals | 2.315 | 2.105 | 2.159 | **2.093** |
+| 2025 -> 2026 (39 GP max) | points | 3.930 | 3.771 | 3.692 | **3.646** |
 
    - Expected beat actual in all four, but only by 0.6% for 2025 points. Career actual (all seasons pooled) was better again for points: one season of expected points is too little history on its own.
    - Regression to the mean is clear: the 30 luckiest players of 2024 scored 11.6 fewer points per 82 games in 2025, and the 30 unluckiest scored 9.8 more. 73% and 80% of them moved toward their expected numbers.
+   - **Blend:** `w * last expected + (1 - w) * career actual`, per 60. w is picked on 2024 -> 2025 only (0.45 for goals, 0.25 for points, grid step 0.05) and used unchanged on 2025 -> 2026, where it beats every single predictor: 3.1% better than career for goals and 1.2% for points. The best w in hindsight on 2025 -> 2026 (0.7 and 0.4) scores 2.083 and 3.637, so the tuned weights are close.
+   - Points lean on career more than goals do, which fits: assists depend on linemates and role, which carry over from year to year, while finishing over xG mostly doesn't.
+   - I also tried swapping last season's actual for its expected inside the career total. It was worse than career alone (7.613 for 2025 points), so I dropped it.
+   - The test pair is a partial season (up to 39 GP), and only one pair is held out. Worth re-running when 2026 finishes.
    - 2023 has no earlier season, so it can't be forecast from.
 
 ## Limitations
@@ -102,7 +106,7 @@ Data: season-level skater stats from [MoneyPuck.com](https://moneypuck.com/data.
 - [ ] Rerun the backtest with `SITUATION = "5on5"` and compare.
 - [x] Split the baseline by situation (5v5 and power play) and add them together. No better than one model (see 7).
 - [x] Backtest as a true forecast: use past seasons to predict next season's goals (see 8).
-- [ ] Forecast that combines career and expected rates.
+- [x] Forecast that combines career and expected rates (see 8).
 - [ ] Add on-ice stats (team shooting luck) and configurable fantasy scoring.
 - [x] C# API over the results (`/leaders?metric=goals|points`).
 - [ ] The agent that queries it.

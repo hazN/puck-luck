@@ -8,6 +8,8 @@ For each pair of seasons (last -> next), using only data from last season and be
     actual     last season's points (or goals) per 60 minutes
     expected   last season's expected points (or goals) per 60, from player_points_gaps()
     career     all seasons up to last, pooled, per 60 (a longer-memory baseline)
+    blend      w * expected + (1 - w) * career. w is picked on 2024->2025 only, separately
+               for goals and points, then used unchanged on 2025->2026.
 Each rate is multiplied by the ice time the player actually got next season, so every
 method is judged on scoring rate, not on guessing his minutes.
 
@@ -35,6 +37,8 @@ MIN_GAMES_NEXT = 40
 MIN_GAMES_NEXT_PARTIAL = 10
 MIN_TOI_PER_GAME = 12 * 60
 TOP_N = 30
+TUNE_PAIR = (2024, 2025)
+WEIGHTS = np.round(np.arange(0, 1.0001, 0.05), 2)
 
 MODEL_QUERY = text("""
     SELECT player_id, name, goals, points, expected_goals, expected_points, points_gap
@@ -84,20 +88,35 @@ def build_pair(conn, stats: pd.DataFrame, last: int, nxt: int) -> pd.DataFrame:
     return df
 
 
+def blend(df: pd.DataFrame, stat: str, w: float) -> pd.Series:
+    return w * df[f"{stat}_f_expected"] + (1 - w) * df[f"{stat}_f_career"]
+
+
+def mae(df: pd.DataFrame, stat: str, forecast: pd.Series) -> float:
+    return float((df[f"{stat}_next"] - forecast).abs().mean())
+
+
 def main():
     rows, regression = [], []
     with get_engine().connect() as conn:
         stats = pd.read_sql(STATS_QUERY, conn)
-        for last, nxt in PAIRS:
-            df = build_pair(conn, stats, last, nxt)
+        pairs = {pair: build_pair(conn, stats, *pair) for pair in PAIRS}
+
+        # Pick the blend weight on the tuning pair only.
+        tune = pairs[TUNE_PAIR]
+        weights = {stat: min(WEIGHTS, key=lambda w: mae(tune, stat, blend(tune, stat, w)))
+                   for stat in ("goals", "points")}
+
+        for (last, nxt), df in pairs.items():
             label = f"{last}->{nxt}" + (" (in progress)" if nxt == PARTIAL_SEASON else "")
+            label += " (tuned on)" if (last, nxt) == TUNE_PAIR else ""
             for stat in ("goals", "points"):
-                err = {m: (df[f"{stat}_next"] - df[f"{stat}_f_{m}"]).abs().mean()
-                       for m in ("actual", "expected", "career")}
+                err = {m: mae(df, stat, df[f"{stat}_f_{m}"]) for m in ("actual", "expected", "career")}
+                err["blend"] = mae(df, stat, blend(df, stat, weights[stat]))
                 rows.append({"pair": label, "stat": stat, "n": len(df),
                              "mae_last_actual": err["actual"], "mae_last_expected": err["expected"],
-                             "mae_career_actual": err["career"],
-                             "expected_vs_actual_%": 100 * (err["actual"] - err["expected"]) / err["actual"]})
+                             "mae_career_actual": err["career"], "mae_blend": err["blend"],
+                             "blend_vs_career_%": 100 * (err["career"] - err["blend"]) / err["career"]})
 
             # Regression check, per 82 games so a short next season is comparable
             per82_last = df["points"] / df.index.map(
@@ -115,6 +134,8 @@ def main():
                                        np.sign(change[ids]) == -np.sign(df.loc[ids, "points_gap"])))})
 
     pd.set_option("display.width", 200)
+    print(f"Blend weight on expected, picked on {TUNE_PAIR[0]}->{TUNE_PAIR[1]}: "
+          f"goals {weights['goals']:g}, points {weights['points']:g}\n")
     print("Forecast error (MAE) for next season, lower is better:\n")
     print(pd.DataFrame(rows).round(3).to_string(index=False))
     print(f"\nWhat the most and least lucky players from last season did next season:\n")
