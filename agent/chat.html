@@ -1,0 +1,187 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Puck Luck agent</title>
+  <style>
+    :root {
+      --bg: #0f1a2b; --panel: #16243a; --line: #24364f; --text: #e8eef6;
+      --muted: #93a4ba; --ice: #8fd3ff; --gold: #f5b942; --bad: #ff8a80;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; min-height: 100vh; display: flex; flex-direction: column;
+      background: var(--bg); color: var(--text);
+      font: 16px/1.55 system-ui, -apple-system, "Segoe UI", sans-serif;
+    }
+    header, main, form, footer { width: 100%; max-width: 760px; margin: 0 auto; padding: 0 1rem; }
+    header { padding-top: 1.5rem; display: flex; align-items: baseline; justify-content: space-between; gap: 1rem; }
+    h1 { margin: 0; font-size: 1.5rem; color: var(--ice); }
+    header p { margin: .25rem 0 0; color: var(--muted); font-size: .9rem; }
+    button { font: inherit; cursor: pointer; border-radius: 8px; }
+    .ghost { background: none; border: 1px solid var(--line); color: var(--muted); padding: .35rem .8rem; }
+    .ghost:hover { color: var(--text); border-color: var(--muted); }
+    main { flex: 1; padding-top: 1rem; padding-bottom: 1rem; }
+    .msg { margin: 0 0 1rem; padding: .75rem 1rem; border-radius: 12px; }
+    .user { background: var(--line); margin-left: 15%; }
+    .bot { background: var(--panel); border: 1px solid var(--line); }
+    .bot p { margin: 0 0 .6rem; } .bot p:last-child, .bot ul:last-child { margin-bottom: 0; }
+    .bot ul { margin: 0 0 .6rem; padding-left: 1.2rem; }
+    .bot strong { color: var(--gold); }
+    .tools { margin: 0 0 .5rem; font: .8rem/1.4 ui-monospace, Consolas, monospace; color: var(--muted); }
+    .error { color: var(--bad); }
+    .thinking { color: var(--muted); font-style: italic; }
+    .examples { display: flex; flex-wrap: wrap; gap: .5rem; margin-bottom: 1rem; }
+    .examples[hidden] { display: none; }  /* display: flex would otherwise beat the hidden attribute */
+    .examples button { background: var(--panel); border: 1px solid var(--line); color: var(--text); padding: .4rem .8rem; font-size: .9rem; }
+    .examples button:hover { border-color: var(--ice); }
+    form { display: flex; gap: .5rem; padding-bottom: .75rem; position: sticky; bottom: 0; background: var(--bg); padding-top: .5rem; }
+    input {
+      flex: 1; font: inherit; color: var(--text); background: var(--panel);
+      border: 1px solid var(--line); border-radius: 8px; padding: .6rem .8rem;
+    }
+    input:focus { outline: 2px solid var(--ice); outline-offset: 1px; }
+    .send { background: var(--gold); color: #1b1300; border: 0; padding: 0 1.1rem; font-weight: 600; }
+    .send:disabled { opacity: .5; cursor: wait; }
+    footer { padding-bottom: 1rem; color: var(--muted); font-size: .8rem; }
+    footer a { color: var(--ice); }
+    .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  </style>
+</head>
+<body>
+  <header>
+    <div>
+      <h1>Puck Luck agent</h1>
+      <p>Ask who's running hot or cold. Answers come from the Puck Luck API, not the model's memory.</p>
+    </div>
+    <button class="ghost" id="reset" type="button">New chat</button>
+  </header>
+
+  <main id="log" aria-live="polite">
+    <div class="examples" id="examples">
+      <button type="button">Who's been the unluckiest this season in points?</button>
+      <button type="button">Who's running hot on the power play?</button>
+      <button type="button">Which defensemen are the luckiest at goals?</button>
+    </div>
+  </main>
+
+  <form id="form">
+    <label for="q" class="sr-only">Your question</label>
+    <input id="q" maxlength="500" autocomplete="off" placeholder="Ask about lucky or unlucky players">
+    <button class="send" id="send" type="submit">Ask</button>
+  </form>
+
+  <footer>Data from <a href="https://moneypuck.com" rel="noopener">MoneyPuck.com</a>. Model answers can be wrong; the tool calls shown are what it actually looked up.</footer>
+
+  <script>
+    const log = document.getElementById("log");
+    const form = document.getElementById("form");
+    const input = document.getElementById("q");
+    const send = document.getElementById("send");
+    const examples = document.getElementById("examples");
+    let conversationId = null;
+
+    // Turn **bold** into <strong> without ever parsing the model's text as HTML.
+    function addInline(parent, text) {
+      text.split(/(\*\*[^*]+\*\*)/).forEach(part => {
+        if (part.startsWith("**") && part.endsWith("**") && part.length > 4) {
+          const b = document.createElement("strong");
+          b.textContent = part.slice(2, -2);
+          parent.appendChild(b);
+        } else if (part) {
+          parent.appendChild(document.createTextNode(part));
+        }
+      });
+    }
+
+    // Paragraphs and "* " or "- " bullet lists, the markdown the model actually uses.
+    function renderAnswer(parent, text) {
+      let list = null;
+      text.split("\n").forEach(raw => {
+        const line = raw.trim();
+        if (!line) { list = null; return; }
+        const bullet = line.match(/^[*-]\s+(.*)/);
+        if (bullet) {
+          if (!list) { list = document.createElement("ul"); parent.appendChild(list); }
+          const li = document.createElement("li");
+          addInline(li, bullet[1]);
+          list.appendChild(li);
+        } else {
+          list = null;
+          const p = document.createElement("p");
+          addInline(p, line);
+          parent.appendChild(p);
+        }
+      });
+    }
+
+    function addMessage(cls, text) {
+      const div = document.createElement("div");
+      div.className = "msg " + cls;
+      if (text) div.textContent = text;
+      log.appendChild(div);
+      div.scrollIntoView({ block: "end" });
+      return div;
+    }
+
+    async function ask(question) {
+      examples.hidden = true;
+      addMessage("user", question);
+      const bot = addMessage("bot thinking", "Looking it up...");
+      send.disabled = true;
+      try {
+        const res = await fetch("/chat", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ conversation_id: conversationId, message: question }),
+        });
+        const data = await res.json();
+        if (data.conversation_id) conversationId = data.conversation_id;
+        bot.className = "msg bot";
+        bot.textContent = "";
+        if (!res.ok) {
+          bot.classList.add("error");
+          bot.textContent = data.error || "Request failed.";
+          return;
+        }
+        (data.tools || []).forEach(t => {
+          const line = document.createElement("div");
+          line.className = "tools";
+          line.textContent = "looked up: " + t.name + "(" + JSON.stringify(t.args) + ")";
+          bot.appendChild(line);
+        });
+        renderAnswer(bot, data.answer || "(no answer)");
+      } catch (err) {
+        bot.className = "msg bot error";
+        bot.textContent = "Couldn't reach the chat server. Is agent\\server.py running?";
+      } finally {
+        send.disabled = false;
+        input.focus();
+        bot.scrollIntoView({ block: "end" });
+      }
+    }
+
+    form.addEventListener("submit", e => {
+      e.preventDefault();
+      const q = input.value.trim();
+      if (!q || send.disabled) return;
+      input.value = "";
+      ask(q);
+    });
+
+    examples.addEventListener("click", e => {
+      if (e.target.tagName === "BUTTON" && !send.disabled) ask(e.target.textContent);
+    });
+
+    document.getElementById("reset").addEventListener("click", () => {
+      conversationId = null;
+      log.querySelectorAll(".msg").forEach(m => m.remove());
+      examples.hidden = false;
+      input.focus();
+    });
+
+    input.focus();
+  </script>
+</body>
+</html>
