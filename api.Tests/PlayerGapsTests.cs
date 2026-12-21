@@ -1,7 +1,8 @@
 using Dapper;
 using Xunit;
 
-public class PlayerGapsTests : IClassFixture<PostgresFixture>
+[Collection("db")]
+public class PlayerGapsTests
 {
     private readonly PostgresFixture _db;
     public PlayerGapsTests(PostgresFixture db) => _db = db;

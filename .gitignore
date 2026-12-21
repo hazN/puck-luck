@@ -241,3 +241,7 @@ Thumbs.db
 bin/
 obj/
 .vs/
+
+# Local assistant config, kept on my machine only
+CLAUDE.md
+.claude/

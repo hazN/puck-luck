@@ -35,19 +35,47 @@ Data: season-level skater stats from [MoneyPuck.com](https://moneypuck.com/data.
 - `k=40` was best or tied for best in both seasons, so the choice held up on a second season.
 - `k=15` and `k=100` were close behind, so the result is not fragile.
 
+6. **Points model (`sql/player_points_gaps.sql`, `backtest_points.py`).** Points can run hot three ways: his own finishing, his teammates' finishing while he is on the ice, and how often he gets a point on those goals. Before modelling them I checked which carry over from 2024 to 2025 (40+ GP both seasons):
+
+| Stat | Year-over-year r | Reads as |
+|------|------------------|----------|
+| xG per 60 | 0.93 | skill |
+| Primary-assist share (assists per teammate goal) | 0.33 F / 0.42 D | partly skill |
+| Own finishing (G/xG) | 0.17 | mostly luck |
+| On-ice finishing (on-ice GF/xGF) | 0.17 | mostly luck |
+| Secondary-assist share | 0.10 F / 0.25 D | mostly luck |
+
+   IPP looked very repeatable (0.86) until I split forwards and defensemen (0.34 and 0.59), so assist shares are shrunk toward a **position** average. Expected points = expected goals + (on-ice xGF x on-ice ratio - expected goals) x (primary + secondary share). The gap splits exactly into own shooting + teammates + assist share (tested).
+
+   **Honest backtest this time:** k values picked on 2024 only, then 2025 scored as unseen data. Baseline = same function with every k huge (league finishing, position-average shares).
+
+| Season | Subset | Average MAE | Personal MAE | Improvement |
+|--------|--------|-------------|--------------|-------------|
+| 2024 (tuned) | everyone (n=529) | 6.664 | 5.559 | 16.6% |
+| 2024 (tuned) | 20+ xG of history (n=129) | 10.155 | 7.304 | 28.1% |
+| 2025 (unseen) | everyone (n=531) | 6.563 | 5.201 | 20.8% |
+| 2025 (unseen) | 20+ xG of history (n=261) | 8.200 | 5.886 | 28.2% |
+
+   - Chosen: k_onice = 100, k_primary = 10, k_secondary = 50 (k_goals stays 40). All three are inside the grid, not at an edge.
+   - The best k picked by looking at 2025 itself scores 5.194 vs 5.201, so tuning on 2024 cost almost nothing.
+   - k_goals = 40 was chosen on both seasons in the goals backtest, so that one part is not fully out of sample.
+   - The backtest calls the SQL function, so it tests exactly what the API and the page use.
+
 ## Limitations
 
 - Measures how well shot quality plus a player's own finishing rate explains the goals he scored that season. It is not yet a forecast of next season.
 - Only two test seasons. 2024 has just one prior season to build baselines from.
-- `all` mixes even-strength and power play finishing. Power play goals depend on role as well as luck.
+- `all` mixes even-strength and power play finishing. Power play goals depend on role as well as luck. This shows most in the points model: power-play defensemen (Bouchard, Karlsson) look hot.
+- A fast-improving young player (Celebrini in 2025) looks lucky, because his history is short and from a weaker version of him.
 - Goals are very random, so most of the remaining error cannot be removed.
 - Players with little history (rookies) mostly get the league-average baseline.
 
 ## Next
 
-- [ ] Rerun `baseline.sql` for 2026 with `k = 40`.
+- [x] Rerun the baseline for 2026 with `k = 40` (now `sql/player_gaps.sql`).
 - [ ] Rerun the backtest with `SITUATION = "5on5"` and compare.
 - [ ] Split the baseline by situation (5v5 and power play) and add them together.
 - [ ] Backtest as a true forecast: use past seasons to predict next season's goals.
 - [ ] Add on-ice stats (team shooting luck) and configurable fantasy scoring.
-- [ ] C# API over the results, then the agent that queries it.
+- [x] C# API over the results (`/leaders?metric=goals|points`).
+- [ ] The agent that queries it.

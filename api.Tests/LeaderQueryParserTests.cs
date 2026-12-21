@@ -88,3 +88,37 @@ public class LeaderQueryParserTests
         Assert.Equal((decimal)k, query!.K);
     }
 }
+public class LeaderQueryParserMetricTests
+{
+    [Fact]
+    public void Metric_DefaultsToGoals()
+    {
+        var (query, error) = LeaderQueryParser.Parse(null, null, null, null);
+
+        Assert.Null(error);
+        Assert.Equal("goals", query!.Metric);
+    }
+
+    [Theory]
+    [InlineData("goals")]
+    [InlineData("points")]
+    public void KnownMetrics_AreAccepted(string metric)
+    {
+        var (query, error) = LeaderQueryParser.Parse(null, null, null, null, metric);
+
+        Assert.Null(error);
+        Assert.Equal(metric, query!.Metric);
+    }
+
+    [Theory]
+    [InlineData("assists")]
+    [InlineData("Points")]
+    [InlineData("points; DROP TABLE players")]
+    public void UnknownMetric_IsRejected(string metric)
+    {
+        var (query, error) = LeaderQueryParser.Parse(null, null, null, null, metric);
+
+        Assert.Null(query);
+        Assert.Contains("metric", error);
+    }
+}
