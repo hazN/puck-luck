@@ -48,6 +48,11 @@ TOOLS = [
                         "enum": ["all", "5on5", "5on4", "4on5", "other"],
                         "description": "Game situation. 5on5 is even strength, 5on4 is the power play, 4on5 is the penalty kill. Default all.",
                     },
+                    "position": {
+                        "type": "string",
+                        "enum": ["C", "L", "R", "D", "F"],
+                        "description": "Only rank one position: C center, L left wing, R right wing, D defenseman, F any forward. Leave out for everyone.",
+                    },
                 },
                 "required": [],
             },
@@ -66,8 +71,7 @@ TOOLS = [
                 "match, so several players can come back: if they do and the question doesn't "
                 "make clear which one, ask the user. If qualified is false (under 10 games or "
                 "12 minutes a game) the gap fields are null, but the stats are still real. "
-                "Some accented names are stored without the accented letter (Stutzle is 'Sttzle'), "
-                "so if a name isn't found, retry with part of the surname."
+                "Accented names work as normal (Stutzle or Stützle)."
             ),
             "parameters": {
                 "type": "object",
@@ -94,6 +98,35 @@ TOOLS = [
             },
         },
     },
+    {
+        "type": "function",
+        "function": {
+            "name": "get_player_history",
+            "description": (
+                "Get one NHL skater's stat line for every season in the data (2023 to 2026), "
+                "oldest first, with the same fields as get_player. Use this to tell a slump or "
+                "hot streak from a player's normal level, or for questions about how a player "
+                "has changed over the years. The name must match one player: if several match, "
+                "the result lists their names, so ask the user which one. 2023 has no gaps "
+                "because there is no earlier history to compare to."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "name": {
+                        "type": "string",
+                        "description": "Player name or part of it, at least 3 characters. Use the full name if several players share a surname.",
+                    },
+                    "situation": {
+                        "type": "string",
+                        "enum": ["all", "5on5", "5on4", "4on5", "other"],
+                        "description": "5on5 is even strength, 5on4 the power play, 4on5 the penalty kill. Default all.",
+                    },
+                },
+                "required": ["name"],
+            },
+        },
+    },
 ]
 
 API_URL = "http://localhost:8080"
@@ -105,8 +138,10 @@ def run_tool(name: str, args: dict) -> str:
         path = "/leaders"
     elif name == "get_player":
         path = "/players"
+    elif name == "get_player_history":
+        path = "/players/history"
     else:
         return f"Unknown tool: {name}"
     response = requests.get(f"{API_URL}{path}", params=args, timeout=10)
-    # On a 400 or 404 the API explains what was wrong. Pass that back so the model can fix its call.
+    # On a 400, 404 or 409 the API explains what was wrong. Pass that back so the model can fix its call.
     return response.text

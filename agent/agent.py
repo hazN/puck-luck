@@ -9,11 +9,13 @@ import os
 import requests
 from dotenv import load_dotenv
 
-from tools import TOOLS, run_tool
-
 load_dotenv()  # reads .env from the repo root
 
+import budget
+from tools import TOOLS, run_tool
+
 MAX_STEPS = 5  # stop a confused model from looping forever
+MAX_OUTPUT_TOKENS = 1000  # cap on one reply; a normal answer is well under this
 API_KEY = os.environ["GEMINI_API_KEY"]
 MODEL = os.environ.get("GEMINI_MODEL", "gemini-3.5-flash-lite")
 URL = "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions"
@@ -39,14 +41,18 @@ SYSTEM_PROMPT = (
 
 
 def call_model(messages: list) -> dict:
+    budget.check()  # raises BudgetExceeded once today's limit is used
     response = requests.post(
         URL,
         headers={"Authorization": f"Bearer {API_KEY}"},
-        json={"model": MODEL, "messages": messages, "tools": TOOLS},
+        json={"model": MODEL, "messages": messages, "tools": TOOLS,
+              "max_tokens": MAX_OUTPUT_TOKENS},
         timeout=30,
     )
     response.raise_for_status()
-    return response.json()["choices"][0]
+    body = response.json()
+    budget.record(body.get("usage"))
+    return body["choices"][0]
 
 
 def new_conversation() -> list:
