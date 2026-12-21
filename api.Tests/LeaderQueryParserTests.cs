@@ -122,3 +122,38 @@ public class LeaderQueryParserMetricTests
         Assert.Contains("metric", error);
     }
 }
+
+public class LeaderQueryParserPositionTests
+{
+    [Fact]
+    public void Position_DefaultsToNull_MeaningEveryone()
+    {
+        var (query, _) = LeaderQueryParser.Parse(null, null, null, null);
+
+        Assert.Null(query!.Position);
+    }
+
+    [Theory]
+    [InlineData("D", "D")]
+    [InlineData("f", "F")]
+    [InlineData(" c ", "C")]
+    public void Position_IsAccepted_AndUppercased(string position, string expected)
+    {
+        var (query, error) = LeaderQueryParser.Parse(null, null, null, null, null, position);
+
+        Assert.Null(error);
+        Assert.Equal(expected, query!.Position);
+    }
+
+    [Theory]
+    [InlineData("G")]
+    [InlineData("defense")]
+    [InlineData("D' OR 1=1 --")]
+    public void UnknownPosition_IsRejected(string position)
+    {
+        var (query, error) = LeaderQueryParser.Parse(null, null, null, null, null, position);
+
+        Assert.Null(query);
+        Assert.Contains("position", error);
+    }
+}
