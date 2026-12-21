@@ -33,6 +33,7 @@ public class LeadersEndpointTests : IDisposable
         // Only players with 20+ xG of history: Sharpshooter (gap -1) then Average (gap -3).
         Assert.Equal(new[] { "Sharpshooter", "Average" }, rows!.Select(r => r.Name));
         Assert.Equal(-1.0, rows![0].GapVsHimself);
+        Assert.Equal("C", rows![0].Position);
     }
 
     [Fact]
@@ -45,6 +46,7 @@ public class LeadersEndpointTests : IDisposable
         var p = Assert.Single(rows!);
         Assert.Equal("Playmaker", p.Name);
         Assert.Equal(50, p.Points);
+        Assert.Equal("C", p.Position);
         // Each value is rounded to 1 decimal by the API, so allow a little rounding drift.
         Assert.Equal(p.PointsGap, p.OwnShooting + p.Teammates + p.AssistShare, tolerance: 0.15);
     }
@@ -57,7 +59,7 @@ public class LeadersEndpointTests : IDisposable
         Assert.Equal(HttpStatusCode.BadRequest, res.StatusCode);
     }
 
-    private record GoalsDto(string Name, string Team, int Goals, double ExpectedGoals, double GapVsHimself);
-    private record PointsDto(string Name, string Team, int Points, double ExpectedPoints, double PointsGap,
+    private record GoalsDto(string Name, string Team, string Position, int Goals, double ExpectedGoals, double GapVsHimself);
+    private record PointsDto(string Name, string Team, string Position, int Points, double ExpectedPoints, double PointsGap,
                              double OwnShooting, double Teammates, double AssistShare);
 }

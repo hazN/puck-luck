@@ -38,6 +38,7 @@ app.MapGet("/leaders", async (NpgsqlDataSource db, int? season, string? directio
         var pointsSql = $@"
             SELECT name                                  AS Name,
                    team                                  AS Team,
+                   player_position                       AS Position,
                    points::int                           AS Points,
                    ROUND(expected_points, 1)::float8     AS ExpectedPoints,
                    ROUND(points_gap, 1)::float8          AS PointsGap,
@@ -55,6 +56,7 @@ app.MapGet("/leaders", async (NpgsqlDataSource db, int? season, string? directio
     var sql = $@"
         SELECT name                                  AS Name,
                team                                  AS Team,
+               player_position                       AS Position,
                goals::int                            AS Goals,
                ROUND(x_goals, 1)::float8             AS ExpectedGoals,
                ROUND(gap_vs_himself, 1)::float8      AS GapVsHimself
@@ -69,8 +71,8 @@ app.MapGet("/leaders", async (NpgsqlDataSource db, int? season, string? directio
 
 app.Run();
 
-record PlayerGap(string Name, string Team, int Goals, double ExpectedGoals, double GapVsHimself);
-record PlayerPointsGap(string Name, string Team, int Points, double ExpectedPoints, double PointsGap,
+record PlayerGap(string Name, string Team, string Position, int Goals, double ExpectedGoals, double GapVsHimself);
+record PlayerPointsGap(string Name, string Team, string Position, int Points, double ExpectedPoints, double PointsGap,
                        double OwnShooting, double Teammates, double AssistShare);
 
 // Lets the tests start the app with WebApplicationFactory<Program>.
