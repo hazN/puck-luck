@@ -245,3 +245,9 @@ obj/
 # Local assistant config, kept on my machine only
 CLAUDE.md
 .claude/
+
+# Terraform: state can contain secrets; the provider cache is large
+infra/.terraform/
+infra/*.tfstate
+infra/*.tfstate.*
+infra/*.tfvars
