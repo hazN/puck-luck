@@ -6,7 +6,9 @@ WORKDIR /app
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
-COPY *.py chat.html ./
+# --chmod because COPY keeps the host's permissions: files private to the server's login user
+# would be unreadable to the agent user below, and the container would crash on start.
+COPY --chmod=644 *.py chat.html ./
 
 # Listen on every interface inside the container; compose publishes no port for it, so only
 # Caddy can reach it. The usage counter lives on a volume so it survives rebuilds.

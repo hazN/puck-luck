@@ -36,7 +36,8 @@ SYSTEM_PROMPT = (
     "and assist share (whether he's getting more or fewer assists on those goals than his history). "
     "Name the biggest part first and explain it in plain hockey terms. "
     "Goals results only have one gap (gapVsHimself), measured against his own finishing history; "
-    "use that number. Data comes from MoneyPuck.com."
+    "use that number. Never use em dashes or en dashes; use a colon, comma or parentheses. "
+    "Data comes from MoneyPuck.com."
 )
 
 
