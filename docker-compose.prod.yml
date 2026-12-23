@@ -1,0 +1,61 @@
+# Production overrides for the Lightsail server, used on top of docker-compose.yml:
+#
+#   docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build
+#   (or set COMPOSE_FILE=docker-compose.yml:docker-compose.prod.yml in .env, then plain
+#   `docker compose up -d --build`)
+#
+# Only Caddy publishes ports (80 and 443). The database, the API and the agent are reachable
+# only inside Docker's network, so from the internet the agent is the one way in, through
+# Caddy's HTTPS. Every service restarts on its own after a crash or a reboot.
+services:
+  db:
+    ports: !reset []
+    # The base file hands the whole .env to Postgres, Gemini key included. Here it gets
+    # only its own three settings.
+    env_file: !reset []
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:?set POSTGRES_USER in .env}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: ${POSTGRES_DB:?set POSTGRES_DB in .env}
+    restart: unless-stopped
+
+  api:
+    ports: !reset []
+    restart: unless-stopped
+
+  agent:
+    build: ./agent
+    # Only what the agent needs from .env; the database password stays out of it.
+    environment:
+      GEMINI_API_KEY: ${GEMINI_API_KEY:?set GEMINI_API_KEY in .env}
+      GEMINI_MODEL: ${GEMINI_MODEL:-gemini-3.5-flash-lite}
+      AGENT_MAX_REQUESTS_PER_DAY: ${AGENT_MAX_REQUESTS_PER_DAY:-200}
+      AGENT_MAX_TOKENS_PER_DAY: ${AGENT_MAX_TOKENS_PER_DAY:-300000}
+      API_URL: http://api:8080
+      # The portfolio page that may call the agent from the browser (CORS).
+      AGENT_ALLOWED_ORIGINS: ${AGENT_ALLOWED_ORIGINS:-https://hazn.dev}
+    volumes:
+      - agentdata:/data
+    depends_on:
+      - api
+    restart: unless-stopped
+
+  caddy:
+    image: caddy:2
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      AGENT_DOMAIN: ${AGENT_DOMAIN:?set AGENT_DOMAIN in .env}
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddydata:/data      # certificates: keep them, or Let's Encrypt rate limits kick in
+      - caddyconfig:/config
+    depends_on:
+      - agent
+    restart: unless-stopped
+
+volumes:
+  agentdata:
+  caddydata:
+  caddyconfig:

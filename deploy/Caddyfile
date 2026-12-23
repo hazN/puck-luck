@@ -1,0 +1,6 @@
+# Caddy gets and renews a Let's Encrypt certificate for AGENT_DOMAIN by itself, redirects
+# HTTP to HTTPS, and forwards requests to the agent container. Port 80 must be open for that.
+{$AGENT_DOMAIN} {
+	encode gzip
+	reverse_proxy agent:8090
+}
