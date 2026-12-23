@@ -34,6 +34,9 @@ public class LeadersEndpointTests : IDisposable
         Assert.Equal(new[] { "Sharpshooter", "Average" }, rows!.Select(r => r.Name));
         Assert.Equal(-1.0, rows![0].GapVsHimself);
         Assert.Equal("C", rows![0].Position);
+        // ExpectedGoals is his personal baseline (25), not raw xG (20), so the numbers add up.
+        Assert.Equal(25.0, rows![0].ExpectedGoals);
+        Assert.Equal(rows![0].Goals - rows![0].ExpectedGoals, rows![0].GapVsHimself);
     }
 
     [Fact]
@@ -49,6 +52,25 @@ public class LeadersEndpointTests : IDisposable
         Assert.Equal("C", p.Position);
         // Each value is rounded to 1 decimal by the API, so allow a little rounding drift.
         Assert.Equal(p.PointsGap, p.OwnShooting + p.Teammates + p.AssistShare, tolerance: 0.15);
+    }
+
+    [Theory]
+    [InlineData("C", 2)]
+    [InlineData("F", 2)]   // F is any forward
+    [InlineData("D", 0)]   // every goals seed player is a center
+    public async Task Position_FiltersTheRanking(string position, int expected)
+    {
+        var rows = await _client.GetFromJsonAsync<List<GoalsDto>>($"/leaders?season=2024&k=20&position={position}");
+
+        Assert.Equal(expected, rows!.Count);
+    }
+
+    [Fact]
+    public async Task UnknownPosition_Returns400()
+    {
+        var res = await _client.GetAsync("/leaders?position=G");
+
+        Assert.Equal(HttpStatusCode.BadRequest, res.StatusCode);
     }
 
     [Fact]

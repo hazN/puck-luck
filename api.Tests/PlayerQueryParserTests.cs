@@ -63,6 +63,26 @@ public class PlayerQueryParserTests
     }
 
     [Theory]
+    [InlineData("Stützle", "Sttzle")]
+    [InlineData("Lafrenière", "Lafrenire")]
+    [InlineData("Slafkovský", "Slafkovsk")]
+    public void AccentedLetters_AreDropped_LikeMoneyPuckDoes(string name, string expected)
+    {
+        var (query, _) = PlayerQueryParser.Parse(name, null);
+
+        Assert.Equal(expected, query!.NamePattern);
+    }
+
+    [Fact]
+    public void NameThatIsOnlyAccents_IsRejected_AsTooShort()
+    {
+        var (query, error) = PlayerQueryParser.Parse("éèü", null);
+
+        Assert.Null(query);
+        Assert.Contains("name", error);
+    }
+
+    [Theory]
     [InlineData("100%", @"100\%")]
     [InlineData("a_b", @"a\_b")]
     [InlineData(@"a\b", @"a\\b")]

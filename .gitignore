@@ -251,3 +251,6 @@ infra/.terraform/
 infra/*.tfstate
 infra/*.tfstate.*
 infra/*.tfvars
+
+# Agent's daily usage counter (agent/budget.py)
+agent/usage.json

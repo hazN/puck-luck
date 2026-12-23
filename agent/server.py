@@ -15,24 +15,30 @@ is not meant to be exposed to a network. Putting it online is the AWS step.
 """
 import json
 import threading
+import time
 import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import requests
 
+import budget
 from agent import new_conversation, run_turn
 
 HOST, PORT = "127.0.0.1", 8090
 MAX_QUESTION_CHARS = 500       # keeps one request from using a lot of tokens
 MAX_TURNS = 20                 # questions per conversation before it must be reset
+MAX_QUESTIONS_PER_MINUTE = 10  # across everyone, so one open tab can't hammer the model
 PAGE = Path(__file__).with_name("chat.html")
 
 conversations: dict[str, list] = {}
+recent_questions: list[float] = []   # start times of questions in the last minute
 lock = threading.Lock()        # ThreadingHTTPServer handles requests on several threads
 
 
 def friendly_error(err: Exception) -> str:
+    if isinstance(err, budget.BudgetExceeded):
+        return "The demo's daily limit has been reached. It resets at midnight UTC."
     if isinstance(err, requests.HTTPError) and err.response is not None:
         if err.response.status_code == 429:
             return "The free Gemini tier's rate limit was hit. Wait a minute and try again."
@@ -81,6 +87,14 @@ class Handler(BaseHTTPRequestHandler):
                 conversations[conv_id] = new_conversation()
             messages = conversations[conv_id]
             turns = sum(1 for m in messages if m.get("role") == "user")
+            now = time.monotonic()
+            recent_questions[:] = [t for t in recent_questions if now - t < 60]
+            too_fast = len(recent_questions) >= MAX_QUESTIONS_PER_MINUTE
+            if not too_fast:
+                recent_questions.append(now)
+        if too_fast:
+            self.reply(429, {"error": "Too many questions in the last minute. Wait a moment."})
+            return
         if turns >= MAX_TURNS:
             self.reply(400, {"error": "This conversation is long. Start a new one."})
             return
@@ -91,7 +105,8 @@ class Handler(BaseHTTPRequestHandler):
             answer, tools = run_turn(working, question)
         except Exception as err:          # report it to the page instead of crashing the server
             print(f"  [error] {err!r}")
-            self.reply(502, {"conversation_id": conv_id, "error": friendly_error(err)})
+            status = 429 if isinstance(err, budget.BudgetExceeded) else 502
+            self.reply(status, {"conversation_id": conv_id, "error": friendly_error(err)})
             return
 
         with lock:
