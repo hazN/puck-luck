@@ -17,7 +17,9 @@ from dotenv import load_dotenv
 
 load_dotenv()  # the limits can come from .env, and this module may be imported first
 
-USAGE_FILE = Path(__file__).with_name("usage.json")
+# In Docker this points at a volume (AGENT_USAGE_FILE=/data/usage.json), so the count
+# survives the container being rebuilt, not just restarted.
+USAGE_FILE = Path(os.environ.get("AGENT_USAGE_FILE") or Path(__file__).with_name("usage.json"))
 MAX_REQUESTS = int(os.environ.get("AGENT_MAX_REQUESTS_PER_DAY", 200))
 MAX_TOKENS = int(os.environ.get("AGENT_MAX_TOKENS_PER_DAY", 300_000))
 

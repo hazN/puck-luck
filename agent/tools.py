@@ -2,6 +2,8 @@
 # The model only sees these names and descriptions, so they have to explain
 # what the data means, not just what type each field is.
 
+import os
+
 import requests
 
 TOOLS = [
@@ -129,7 +131,9 @@ TOOLS = [
     },
 ]
 
-API_URL = "http://localhost:8080"
+# Locally the API is on localhost. In Docker the agent reaches it by its service name,
+# so docker-compose.prod.yml sets API_URL=http://api:8080.
+API_URL = os.environ.get("API_URL", "http://localhost:8080")
 
 
 def run_tool(name: str, args: dict) -> str:

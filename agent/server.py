@@ -10,10 +10,12 @@ include Gemini's thought_signature, which has to be sent back unchanged, so the 
 holds the full history and the browser only ever sees the question, the answer and which
 tools ran. Restarting the server forgets every conversation.
 
-It listens on 127.0.0.1 only: anyone who can reach it can spend your Gemini quota, so it
-is not meant to be exposed to a network. Putting it online is the AWS step.
+Locally it listens on 127.0.0.1 only: anyone who can reach it can spend your Gemini quota.
+Online it runs in Docker with AGENT_HOST=0.0.0.0, but no port is published for it: only
+Caddy, on the same Docker network, can reach it (see docker-compose.prod.yml).
 """
 import json
+import os
 import threading
 import time
 import uuid
@@ -25,10 +27,12 @@ import requests
 import budget
 from agent import new_conversation, run_turn
 
-HOST, PORT = "127.0.0.1", 8090
+HOST = os.environ.get("AGENT_HOST", "127.0.0.1")
+PORT = int(os.environ.get("AGENT_PORT", 8090))
 MAX_QUESTION_CHARS = 500       # keeps one request from using a lot of tokens
 MAX_TURNS = 20                 # questions per conversation before it must be reset
 MAX_QUESTIONS_PER_MINUTE = 10  # across everyone, so one open tab can't hammer the model
+MAX_CONVERSATIONS = 200       # held in memory; past this the oldest is dropped (1 GB server)
 PAGE = Path(__file__).with_name("chat.html")
 
 conversations: dict[str, list] = {}
@@ -83,6 +87,8 @@ class Handler(BaseHTTPRequestHandler):
 
         with lock:
             if conv_id not in conversations:
+                if len(conversations) >= MAX_CONVERSATIONS:
+                    conversations.pop(next(iter(conversations)))  # dicts keep insertion order
                 conv_id = str(uuid.uuid4())
                 conversations[conv_id] = new_conversation()
             messages = conversations[conv_id]
@@ -123,5 +129,5 @@ class Handler(BaseHTTPRequestHandler):
 
 
 if __name__ == "__main__":
-    print(f"Puck Luck agent chat on http://localhost:{PORT}  (Ctrl+C to stop)")
+    print(f"Puck Luck agent chat on http://{HOST}:{PORT}  (Ctrl+C to stop)", flush=True)
     ThreadingHTTPServer((HOST, PORT), Handler).serve_forever()

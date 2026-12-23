@@ -248,3 +248,6 @@ CLAUDE.md
 
 # Agent's daily usage counter (agent/budget.py)
 agent/usage.json
+
+# Database dump copied to the server (docker compose exec db pg_dump); has the loaded MoneyPuck data
+*.dump
