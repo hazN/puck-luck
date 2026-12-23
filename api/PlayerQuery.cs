@@ -7,7 +7,7 @@ public static class PlayerQueryParser
 
     public static (PlayerQuery? Query, string? Error) Parse(string? name, string? situation)
     {
-        var trimmed = (name ?? "").Trim();
+        var trimmed = MatchMoneyPuckSpelling(name ?? "").Trim();
         if (trimmed.Length < MinNameLength || trimmed.Length > MaxNameLength)
             return (null, $"name must be {MinNameLength} to {MaxNameLength} characters");
 
@@ -17,6 +17,12 @@ public static class PlayerQueryParser
 
         return (new PlayerQuery(EscapeLike(trimmed), sit), null);
     }
+
+    // MoneyPuck's files drop every non-ASCII character from names (Stützle is stored as
+    // "Sttzle", Lafrenière as "Lafrenire"). Doing the same to the search lets the correct
+    // spelling find them. The stored names stay exactly as MoneyPuck publishes them.
+    public static string MatchMoneyPuckSpelling(string value) =>
+        new string(value.Where(c => c < 128).ToArray());
 
     // The name is matched with ILIKE, where % and _ are wildcards. Escape them (and the
     // escape character itself) so "%" searches for a literal percent sign instead of

@@ -89,6 +89,49 @@ public class PlayersEndpointTests : IDisposable
         Assert.Equal(HttpStatusCode.BadRequest, res.StatusCode);
     }
 
+    [Fact]
+    public async Task History_ReturnsOneRowPerSeason_InOrder()
+    {
+        var rows = await _client.GetFromJsonAsync<List<PlayerDto>>("/players/history?name=sharpshooter");
+
+        Assert.Equal(new[] { 2023, 2024 }, rows!.Select(r => r.Season));
+        Assert.Equal(new[] { 30, 24 }, rows!.Select(r => r.Goals));
+        // 2023 is the first season in the data, so there is no earlier history to compare to.
+        Assert.Null(rows![0].GoalsGap);
+        Assert.NotNull(rows![1].GoalsGap);
+    }
+
+    [Fact]
+    public async Task History_UsesTheRequestedSituationOnly()
+    {
+        // Sharpshooter's 2023 5on5 decoy row has 100 goals; it must not leak into 'all'.
+        var rows = await _client.GetFromJsonAsync<List<PlayerDto>>("/players/history?name=sharpshooter&situation=5on5");
+
+        var r = Assert.Single(rows!);
+        Assert.Equal(100, r.Goals);
+        Assert.Equal("5on5", r.Situation);
+    }
+
+    [Fact]
+    public async Task History_WithSeveralMatches_Returns409WithTheirNames()
+    {
+        // Sharpshooter and Splitter both contain "ter".
+        var res = await _client.GetAsync("/players/history?name=ter");
+
+        Assert.Equal(HttpStatusCode.Conflict, res.StatusCode);
+        var body = await res.Content.ReadAsStringAsync();
+        Assert.Contains("Sharpshooter", body);
+        Assert.Contains("Splitter", body);
+    }
+
+    [Fact]
+    public async Task History_UnknownName_Returns404()
+    {
+        var res = await _client.GetAsync("/players/history?name=Gretzky");
+
+        Assert.Equal(HttpStatusCode.NotFound, res.StatusCode);
+    }
+
     private record PlayerDto(string Name, string Team, string Position, int Season, string Situation,
                              int GamesPlayed, double? IceTimePerGame, int Goals, int Assists, int Points,
                              int Shots, int ShotAttempts, int Hits, int ShotsBlocked, int OnIceGoalsFor,

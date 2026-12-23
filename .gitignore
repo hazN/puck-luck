@@ -245,3 +245,6 @@ obj/
 # Local assistant config, kept on my machine only
 CLAUDE.md
 .claude/
+
+# Agent's daily usage counter (agent/budget.py)
+agent/usage.json

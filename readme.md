@@ -1,10 +1,74 @@
-# puck-luck: project notes
+# Puck Luck
 
-**Goal:** find NHL skaters who are scoring above or below what their shot quality and their own track record would predict.
+NHL analytics that flags skaters who are scoring above or below what their shot quality, their linemates and their own history predict, and tests whether those players move back toward expected.
 
-Data: season-level skater stats from [MoneyPuck.com](https://moneypuck.com/data.htm) (free for non-commercial use, credited here).
+Data: season-level skater stats from [MoneyPuck.com](https://moneypuck.com/data.htm), free for non-commercial use and credited here. Only derived stats are published.
 
-## Setup
+**Results on a season the model never saw (2025-26):**
+- Expected points from each player's own history are off by **5.20 points** per player, against 6.56 using league averages: **20.8% better**.
+- Last season's expected rates, blended with career rates, predicted the next season better than actual points, career points, or expected rates alone (one held-out season so far, 2026-27, still in progress).
+- The 30 luckiest players of 2024-25 scored **11.6 fewer points per 82 games** the next season; the 30 unluckiest scored 9.8 more.
+
+## How it fits together
+
+```mermaid
+flowchart LR
+    CSV["MoneyPuck season CSVs"] -->|"load_data.py<br/>validate, upsert"| DB[("PostgreSQL 16<br/>players, skater_stats")]
+    DB --> FN["SQL functions<br/>player_gaps<br/>player_points_gaps<br/>player_points_gaps_split"]
+    FN --> BT["Python backtests"]
+    FN --> API["ASP.NET Core API<br/>/leaders, /players,<br/>/players/history"]
+    FN --> EXP["export_snapshot.py"] --> JSON["Static JSON"] --> WEB["Portfolio page<br/>GitHub Pages"]
+    API --> AG["LLM agent<br/>Gemini tool calls"] --> CHAT["Local chat page"]
+```
+
+- **The model lives in SQL.** `player_gaps()` (goals) and `player_points_gaps()` (points) are Postgres functions, so the API, the backtests and the portfolio page all get the same numbers from one place.
+- **Backtests call those same functions.** k values are picked on 2024 only and scored on 2025 as unseen data.
+- **The API** is a thin, validated layer over the functions. User input is only ever passed as SQL parameters; the one value placed in SQL text is a whitelisted ASC/DESC.
+- **The agent** answers plain-English questions by calling the API as tools, so its numbers come from the data, not from the model's memory.
+
+## Run it locally (Windows, PowerShell)
+
+1. Copy `.env.example` to `.env` and fill in a database password (and a Gemini key for the agent).
+2. Start Postgres and the API: `docker compose up -d --build`
+3. On a fresh database, create the tables and functions (PowerShell has no `<`, so pipe the files in):
+   ```powershell
+   Get-Content schema.sql | docker compose exec -T db psql -U hockey -d hockey
+   Get-ChildItem sql\*.sql | ForEach-Object { Get-Content $_ | docker compose exec -T db psql -U hockey -d hockey }
+   ```
+4. Load the data: put MoneyPuck's skater files in `data/raw/` as `moneypuck_skaters_<year>.csv`, then
+   ```powershell
+   python -m venv .venv; .venv\Scripts\activate; pip install -r requirements.txt
+   python load_data.py
+   ```
+5. Tests (Docker must be running; integration tests start their own Postgres with Testcontainers): `dotnet test`
+6. Agent chat page: `python agent\server.py`, then open http://localhost:8090
+
+## API
+
+| Endpoint | Returns |
+|---|---|
+| `GET /health` | `{"status": "ok"}` |
+| `GET /leaders?season=&metric=goals\|points&direction=over\|under&situation=&position=&limit=` | Players furthest above or below expected. `position` is C, L, R, D, or F for any forward. Points results split the gap into own shooting, teammates and assist share. |
+| `GET /players?name=&season=&situation=` | One player's full line: games, ice time, goals, assists, shots, hits, blocks, on-ice goals, and both models' gaps. Partial names match up to 5 players. |
+| `GET /players/history?name=&situation=` | The same line for every season. Several matching players return 409 with their names. |
+
+Defaults: the latest season, `situation=all`. Bad input returns 400 with a message; validation lives in `LeaderQueryParser` and `PlayerQueryParser`.
+
+## LLM agent (`agent/`)
+
+- **Tools:** `get_leaders`, `get_player` and `get_player_history`, defined in `tools.py` with descriptions that tell the model when to use each one and what the fields mean.
+- **The loop (`agent.py`):** send the conversation and tools to Gemini (through its OpenAI-compatible endpoint), run each tool call against the API, send the result back, and repeat until it answers. At most 5 steps per question.
+- **Guardrails:** the system prompt limits answers to facts in the tool results. The API validates every argument the model sends, and errors go back to the model so it can correct itself.
+- **Cost:** Flash-Lite on Gemini's free tier, which doesn't charge without billing turned on. On top of that, `budget.py` caps model calls and tokens per day (kept in `agent/usage.json`), each reply is capped at 1000 tokens, and the chat server allows 10 questions a minute, 500 characters each, and only listens on 127.0.0.1.
+- **Chat page (`server.py`, `chat.html`):** keeps each conversation on the server, because Gemini's `thought_signature` has to be sent back unchanged. The page shows which tools ran, and renders the model's markdown without ever parsing it as HTML.
+
+## Tests and CI
+
+xUnit unit tests for the parsers, plus integration tests that run the SQL functions and the real app (`WebApplicationFactory`) against a Postgres started by Testcontainers. GitHub Actions runs them on every push to `main` and every pull request.
+
+# Project notes
+
+## Data and schema
 
 - Postgres 16 in Docker (`docker-compose.yml`), credentials in `.env` (not committed).
 - `schema.sql`: `players` plus `skater_stats`, one row per player, season, and game situation (`all`, `5on5`, `5on4`, `4on5`, `other`). `season` is the starting year (2024 = 2024-25).
@@ -19,8 +83,8 @@ Data: season-level skater stats from [MoneyPuck.com](https://moneypuck.com/data.
 ## What I tried and what I learned
 
 1. **Goals minus expected goals (xG) at 5v5.** The top of the list was Caufield, Thompson, Kempe, MacKinnon, Celebrini. Nobody is surprised those players score. xG measures shot quality, not who is shooting, so elite finishers always beat it. The list was mostly skill, not luck.
-2. **Fix: compare each player to his own history.** Expected goals = this season's xG times his past goals/xG ratio, shrunk toward the league ratio so small histories do not produce wild baselines. `k` is the shrinkage strength in xG units. See `baseline.sql`.
-3. **Bug: I only had 5v5.** The first query filtered to 5v5, so goal totals were lower than the real season totals (Caufield 33 was even-strength only). `situation` is now a parameter in `baseline.sql`.
+2. **Fix: compare each player to his own history.** Expected goals = this season's xG times his past goals/xG ratio, shrunk toward the league ratio so small histories do not produce wild baselines. `k` is the shrinkage strength in xG units. Now `sql/player_gaps.sql`.
+3. **Bug: I only had 5v5.** The first query filtered to 5v5, so goal totals were lower than the real season totals (Caufield 33 was even-strength only). `situation` is now a parameter of `player_gaps()`.
 4. **Bug: ice-time filter on a partial season.** A 300-minute season-total cutoff only let defensemen through in 2026. Replaced it with a per-game filter (at least 10 games, at least 12 minutes a game).
 5. **Backtest (`backtest.py`).** For 2024 and 2025, compared league-ratio xG vs. personal-ratio xG against actual goals, using only earlier seasons for the baseline.
 
@@ -95,7 +159,7 @@ Data: season-level skater stats from [MoneyPuck.com](https://moneypuck.com/data.
 
 ## Limitations
 
-- Measures how well shot quality plus a player's own finishing rate explains the goals he scored that season. It is not yet a forecast of next season.
+- The main model explains the season a player is having. The forecast backtest (see 8) is the test of whether it predicts the next one, and it has one full held-out pair so far.
 - Only two test seasons. 2024 has just one prior season to build baselines from.
 - `all` mixes even-strength and power play finishing. A separate EV/PP model didn't predict better (see 7), but a player whose PP role changes a lot can still look lucky or unlucky.
 - A fast-improving young player (Celebrini in 2025) looks lucky, because his history is short and from a weaker version of him.
@@ -110,5 +174,7 @@ Data: season-level skater stats from [MoneyPuck.com](https://moneypuck.com/data.
 - [x] Backtest as a true forecast: use past seasons to predict next season's goals (see 8).
 - [x] Forecast that combines career and expected rates (see 8).
 - [ ] Add on-ice stats (team shooting luck) and configurable fantasy scoring.
-- [x] C# API over the results (`/leaders?metric=goals|points`).
-- [ ] The agent that queries it.
+- [x] C# API over the results (`/leaders`, `/players`, `/players/history`).
+- [x] The agent that queries it (`agent/`).
+- [ ] Measure the agent: a small set of questions with the tool calls each should make, scored per model.
+- [ ] Deploy to AWS with Terraform.
