@@ -246,5 +246,11 @@ obj/
 CLAUDE.md
 .claude/
 
+# Terraform: state can contain secrets; the provider cache is large
+infra/.terraform/
+infra/*.tfstate
+infra/*.tfstate.*
+infra/*.tfvars
+
 # Agent's daily usage counter (agent/budget.py)
 agent/usage.json
