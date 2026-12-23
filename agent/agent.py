@@ -5,6 +5,7 @@ Run it from the repo root for a one-off question: python agent\\agent.py
 The chat page (agent\\server.py) uses the same run_turn() function."""
 import json
 import os
+import time
 
 import requests
 from dotenv import load_dotenv
@@ -42,13 +43,17 @@ SYSTEM_PROMPT = (
 
 def call_model(messages: list) -> dict:
     budget.check()  # raises BudgetExceeded once today's limit is used
-    response = requests.post(
-        URL,
-        headers={"Authorization": f"Bearer {API_KEY}"},
-        json={"model": MODEL, "messages": messages, "tools": TOOLS,
-              "max_tokens": MAX_OUTPUT_TOKENS},
-        timeout=30,
-    )
+    for attempt in range(2):
+        response = requests.post(
+            URL,
+            headers={"Authorization": f"Bearer {API_KEY}"},
+            json={"model": MODEL, "messages": messages, "tools": TOOLS,
+                  "max_tokens": MAX_OUTPUT_TOKENS},
+            timeout=30,
+        )
+        if response.status_code < 500 or attempt == 1:
+            break
+        time.sleep(1)  # a 5xx is a brief problem on Gemini's side, so try once more
     response.raise_for_status()
     body = response.json()
     budget.record(body.get("usage"))

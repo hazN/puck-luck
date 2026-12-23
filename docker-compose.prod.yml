@@ -32,6 +32,8 @@ services:
       AGENT_MAX_REQUESTS_PER_DAY: ${AGENT_MAX_REQUESTS_PER_DAY:-200}
       AGENT_MAX_TOKENS_PER_DAY: ${AGENT_MAX_TOKENS_PER_DAY:-300000}
       API_URL: http://api:8080
+      # The portfolio page that may call the agent from the browser (CORS).
+      AGENT_ALLOWED_ORIGINS: ${AGENT_ALLOWED_ORIGINS:-https://hazn.dev}
     volumes:
       - agentdata:/data
     depends_on:
